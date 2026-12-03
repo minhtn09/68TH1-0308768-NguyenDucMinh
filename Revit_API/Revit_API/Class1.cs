@@ -15,101 +15,56 @@ namespace Revit_API
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
-            UIApplication uiapp = commandData.Application;
-            UIDocument uidoc = uiapp.ActiveUIDocument;
+            UIDocument uidoc = commandData.Application.ActiveUIDocument;
+            ICollection<ElementId> ids = uidoc.Selection.GetElementIds();
             Document doc = uidoc.Document;
+            string modelPath = doc.PathName;
+            string modelTitle = doc.Title;
+            //MessageBox.Show("modelTitle = " + modelTitle);
+            StreamWriter sw = new StreamWriter(modelPath.Replace(doc.Title + ".rvt", "Result.txt"));
+            //MessageBox.Show("modelPath = " + modelPath.ToString());
 
-            try
+            sw.WriteLine("BaseConstraint\tVolumne\tArea\tLength");
+            foreach (ElementId elemId in ids)
             {
-                // 1. Tạo đường dẫn file Shared Parameter an toàn trong LocalApplicationData
-                string folderPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "RevitSharedParams"
-                );
-                Directory.CreateDirectory(folderPath);
-
-                string sharedParamPath = Path.Combine(folderPath, "ShareParameter.txt");
-
-                // Chỉ tạo file mới nếu chưa tồn tại
-                if (!File.Exists(sharedParamPath))
+                Element elem = doc.GetElement(elemId);
+                Wall wall = elem as Wall;
+                if (wall != null)
                 {
-                    using (FileStream fs = File.Create(sharedParamPath))
-                    {
-                    }
+                    string condition = findCondition(wall, doc);
+                    double volume = findVolume(wall);
+                    double area = findArea(wall);
+                    double length = findLength(wall);
+                    sw.WriteLine(condition + "\t" + volume + "\t" + area + "\t" + length);
                 }
-
-                // 2. Gán và mở file Shared Parameter
-                uiapp.Application.SharedParametersFilename = sharedParamPath;
-                DefinitionFile defFile = uiapp.Application.OpenSharedParameterFile();
-
-                if (defFile == null)
-                {
-                    message = "Không thể mở file Shared Parameter.";
-                    return Result.Failed;
-                }
-
-                // 3. Bind parameter vào model trong Transaction
-                bool bindResult = false;
-                using (Transaction trans = new Transaction(doc, "Instance binding"))
-                {
-                    trans.Start();
-
-                    bindResult = SetNewParameterToWall(uiapp, doc, defFile);
-
-                    if (!bindResult)
-                    {
-                        trans.RollBack();
-                        message = "Bind parameter thất bại.";
-                        return Result.Failed;
-                    }
-
-                    trans.Commit();
-                }
-
-                MessageBox.Show("Successfully add the new parameter \"Note\" by instance binding!");
-                return Result.Succeeded;
             }
-            catch (Exception ex)
-            {
-                message = ex.Message;
-                MessageBox.Show("Lỗi: " + ex.Message);
-                return Result.Failed;
-            }
+            sw.Close();
+            MessageBox.Show("Đã lưu file dữ liệu của tường thành công");
+            return Result.Succeeded;
         }
-
-        public bool SetNewParameterToWall(UIApplication app, Document doc, DefinitionFile myDefinitionFile)
+        private double findVolume(Element elem)
         {
-            // Lấy hoặc tạo Group trong file Shared Parameter
-            DefinitionGroups myGroups = myDefinitionFile.Groups;
-            DefinitionGroup myGroup = myGroups.get_Item("Revit API Course") ?? myGroups.Create("Revit API Course");
-
-            // Lấy hoặc tạo Definition "Note"
-            Definition myDefinition = myGroup.Definitions.get_Item("Note");
-            if (myDefinition == null)
-            {
-                ExternalDefinitionCreationOptions option = new ExternalDefinitionCreationOptions("Note", SpecTypeId.String.Text);
-                myDefinition = myGroup.Definitions.Create(option);
-            }
-
-            // Tạo CategorySet chứa Category Wall
-            CategorySet myCategories = app.Application.Create.NewCategorySet();
-            Category wallCategory = Category.GetCategory(doc, BuiltInCategory.OST_Walls);
-            if (wallCategory == null)
-                return false;
-
-            myCategories.Insert(wallCategory);
-
-            // Tạo InstanceBinding và gán vào Document
-            InstanceBinding instanceBinding = app.Application.Create.NewInstanceBinding(myCategories);
-            BindingMap bindingMap = doc.ParameterBindings;
-
-            // Nếu đã bind rồi thì ReInsert, chưa thì Insert
-            if (bindingMap.Contains(myDefinition))
-            {
-                return bindingMap.ReInsert(myDefinition, instanceBinding, GroupTypeId.Text);
-            }
-
-            return bindingMap.Insert(myDefinition, instanceBinding, GroupTypeId.Text);
+            double volume = 0.0;
+            volume = elem.LookupParameter("Volume").AsDouble();
+            return volume;
+        }
+        private string findCondition(Element elem, Document doc)
+        {
+            string name = null;
+            name = doc.GetElement(elem.LookupParameter("Base Constraint").AsElementId()).Name;
+            return name;
+        }
+        private double findArea(Element elem)
+        {
+            double area = 0.0;
+            area = elem.LookupParameter("Area").AsDouble();
+            return area;
+        }
+        private double findLength(Element elem)
+        {
+            double length = 0.0;
+            length = elem.LookupParameter("Length").AsDouble();
+            return length;
         }
     }
 }
