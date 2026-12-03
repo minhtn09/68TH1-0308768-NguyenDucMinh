@@ -1,13 +1,10 @@
-﻿
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Windows.Forms;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
-using Autodesk.Revit.DB.Structure;
-using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
-using System.Collections.ObjectModel;
-using System.Linq;
-using System.Text;
-using System.Windows.Forms;
 namespace Revit_API
 {
     [Transaction(TransactionMode.Manual)]
@@ -18,53 +15,89 @@ namespace Revit_API
             UIDocument uidoc = commandData.Application.ActiveUIDocument;
             ICollection<ElementId> ids = uidoc.Selection.GetElementIds();
             Document doc = uidoc.Document;
+
             string modelPath = doc.PathName;
             string modelTitle = doc.Title;
-            //MessageBox.Show("modelTitle = " + modelTitle);
-            StreamWriter sw = new StreamWriter(modelPath.Replace(doc.Title + ".rvt", "Result.txt"));
-            //MessageBox.Show("modelPath = " + modelPath.ToString());
+            string outputPath = modelPath.Replace(modelTitle + ".rvt", "Column_b_h_v_Length.txt");
 
-            sw.WriteLine("BaseConstraint\tVolumne\tArea\tLength");
-            foreach (ElementId elemId in ids)
+            using (StreamWriter sw = new StreamWriter(outputPath))
             {
-                Element elem = doc.GetElement(elemId);
-                Wall wall = elem as Wall;
-                if (wall != null)
+                sw.WriteLine("b\th\tv (Volume)\tLength");
+
+                foreach (ElementId elemId in ids)
                 {
-                    string condition = findCondition(wall, doc);
-                    double volume = findVolume(wall);
-                    double area = findArea(wall);
-                    double length = findLength(wall);
-                    sw.WriteLine(condition + "\t" + volume + "\t" + area + "\t" + length);
+                    Element elem = doc.GetElement(elemId);
+                    FamilyInstance column = elem as FamilyInstance;
+
+                    if (column != null && IsStructuralColumn(column))
+                    {
+                        double b = findB(column, doc);
+                        double h = findH(column, doc);
+                        double v = findV(column);
+                        double length = findLength(column);
+
+                        sw.WriteLine(b + "\t" + h + "\t" + v + "\t" + length);
+                    }
                 }
             }
-            sw.Close();
-            MessageBox.Show("Đã lưu file dữ liệu của tường thành công");
+
+            MessageBox.Show("Đã lưu thông tin b, h, v, Length của cột thành công!");
             return Result.Succeeded;
         }
-        private double findVolume(Element elem)
+
+        private bool IsStructuralColumn(FamilyInstance column)
         {
-            double volume = 0.0;
-            volume = elem.LookupParameter("Volume").AsDouble();
-            return volume;
+            return column.Category != null
+                && column.Category.Id.IntegerValue == (int)BuiltInCategory.OST_StructuralColumns;
         }
-        private string findCondition(Element elem, Document doc)
+
+        private double findB(FamilyInstance column, Document doc)
         {
-            string name = null;
-            name = doc.GetElement(elem.LookupParameter("Base Constraint").AsElementId()).Name;
-            return name;
+            return GetParamFromInstanceOrType(column, doc, "b", "Width");
         }
-        private double findArea(Element elem)
+
+        private double findH(FamilyInstance column, Document doc)
         {
-            double area = 0.0;
-            area = elem.LookupParameter("Area").AsDouble();
-            return area;
+            return GetParamFromInstanceOrType(column, doc, "h", "Depth");
         }
+
+        private double findV(Element elem)
+        {
+            Parameter param = elem.LookupParameter("Volume");
+            return (param != null && param.StorageType == StorageType.Double) ? param.AsDouble() : 0.0;
+        }
+
         private double findLength(Element elem)
         {
-            double length = 0.0;
-            length = elem.LookupParameter("Length").AsDouble();
-            return length;
+            Parameter param = elem.LookupParameter("Length");
+            return (param != null && param.StorageType == StorageType.Double) ? param.AsDouble() : 0.0;
+        }
+
+        private double GetParamFromInstanceOrType(FamilyInstance column, Document doc, params string[] paramNames)
+        {
+            foreach (string name in paramNames)
+            {
+                Parameter p = column.LookupParameter(name);
+                if (p != null && p.StorageType == StorageType.Double)
+                {
+                    return p.AsDouble();
+                }
+            }
+
+            FamilySymbol symbol = column.Symbol;
+            if (symbol != null)
+            {
+                foreach (string name in paramNames)
+                {
+                    Parameter pType = symbol.LookupParameter(name);
+                    if (pType != null && pType.StorageType == StorageType.Double)
+                    {
+                        return pType.AsDouble();
+                    }
+                }
+            }
+
+            return 0.0;
         }
     }
 }
