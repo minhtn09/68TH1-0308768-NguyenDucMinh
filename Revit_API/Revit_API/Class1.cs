@@ -1,10 +1,13 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Windows.Forms;
-using Autodesk.Revit.Attributes;
+﻿using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Selection;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+
 namespace Revit_API
 {
     [Transaction(TransactionMode.Manual)]
@@ -13,91 +16,44 @@ namespace Revit_API
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             UIDocument uidoc = commandData.Application.ActiveUIDocument;
-            ICollection<ElementId> ids = uidoc.Selection.GetElementIds();
             Document doc = uidoc.Document;
+            Selection selElement = uidoc.Selection; //Cần chọn đối tượng trước
 
-            string modelPath = doc.PathName;
-            string modelTitle = doc.Title;
-            string outputPath = modelPath.Replace(modelTitle + ".rvt", "Column_b_h_v_Length.txt");
-
-            using (StreamWriter sw = new StreamWriter(outputPath))
+            StringBuilder strTemp = new StringBuilder();
+            foreach (ElementId eleId in selElement.GetElementIds())
             {
-                sw.WriteLine("b\th\tv (Volume)\tLength");
-
-                foreach (ElementId elemId in ids)
+                Element elem = doc.GetElement(eleId);
+                strTemp.AppendLine("Đây là đối tượng " + elem.Category.Name);
+                if (elem.Category.Name == "Walls" || elem.Category.Name == "Structural Columns" ||
+                    elem.Category.Name == "Structural Framing" || elem.Category.Name == "Doors" ||
+                    elem.Category.Name == "Windows")
                 {
-                    Element elem = doc.GetElement(elemId);
-                    FamilyInstance column = elem as FamilyInstance;
-
-                    if (column != null && IsStructuralColumn(column))
-                    {
-                        double b = findB(column, doc);
-                        double h = findH(column, doc);
-                        double v = findV(column);
-                        double length = findLength(column);
-
-                        sw.WriteLine(b + "\t" + h + "\t" + v + "\t" + length);
-                    }
+                    strTemp.AppendLine(getCoordinateString(elem));
                 }
             }
-
-            MessageBox.Show("Đã lưu thông tin b, h, v, Length của cột thành công!");
+            MessageBox.Show(strTemp.ToString());
             return Result.Succeeded;
         }
-
-        private bool IsStructuralColumn(FamilyInstance column)
+        private string getCoordinateString(Element elem)
         {
-            return column.Category != null
-                && column.Category.Id.IntegerValue == (int)BuiltInCategory.OST_StructuralColumns;
-        }
-
-        private double findB(FamilyInstance column, Document doc)
-        {
-            return GetParamFromInstanceOrType(column, doc, "b", "Width");
-        }
-
-        private double findH(FamilyInstance column, Document doc)
-        {
-            return GetParamFromInstanceOrType(column, doc, "h", "Depth");
-        }
-
-        private double findV(Element elem)
-        {
-            Parameter param = elem.LookupParameter("Volume");
-            return (param != null && param.StorageType == StorageType.Double) ? param.AsDouble() : 0.0;
-        }
-
-        private double findLength(Element elem)
-        {
-            Parameter param = elem.LookupParameter("Length");
-            return (param != null && param.StorageType == StorageType.Double) ? param.AsDouble() : 0.0;
-        }
-
-        private double GetParamFromInstanceOrType(FamilyInstance column, Document doc, params string[] paramNames)
-        {
-            foreach (string name in paramNames)
+            string position = "default";
+            LocationPoint locationPoint = elem.Location as LocationPoint;
+            if (locationPoint != null)
             {
-                Parameter p = column.LookupParameter(name);
-                if (p != null && p.StorageType == StorageType.Double)
-                {
-                    return p.AsDouble();
-                }
+                XYZ point = locationPoint.Point as XYZ;
+                position = "Point" + point.ToString();
             }
 
-            FamilySymbol symbol = column.Symbol;
-            if (symbol != null)
+            LocationCurve locationCurve = elem.Location as LocationCurve;
+            if (locationCurve != null)
             {
-                foreach (string name in paramNames)
-                {
-                    Parameter pType = symbol.LookupParameter(name);
-                    if (pType != null && pType.StorageType == StorageType.Double)
-                    {
-                        return pType.AsDouble();
-                    }
-                }
+                Line locationLine = locationCurve.Curve as Line;
+                XYZ startPoint = locationLine.GetEndPoint(0);
+                XYZ endPoint = locationLine.GetEndPoint(1);
+                position = "Start Point:" + startPoint.ToString() + "\nEnd Point" + endPoint.ToString();
             }
-
-            return 0.0;
+            return position;
         }
+
     }
 }
